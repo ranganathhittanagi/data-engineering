@@ -1,13 +1,20 @@
 # Kafka → PySpark → DynamoDB (Local, Docker)
 
-A fully local streaming pipeline: synthetic events are produced to Kafka, consumed by a PySpark Structured Streaming job running inside Jupyter, and written to a DynamoDB Local table — all orchestrated with Docker Compose.
+A fully local streaming pipeline: synthetic events are produced to Kafka, consumed by a PySpark Structured Streaming job running inside Jupyter, written to a DynamoDB Local table, and visualized in a Streamlit aggregated-metrics dashboard — all orchestrated with Docker Compose.
 
 ## Architecture
 
-```
-[producer.py] --> [Kafka (KRaft)] --> [Jupyter + PySpark stream] --> [DynamoDB Local]
-                                                                          ^
-                                                                   [dynamodb-admin UI]
+```mermaid
+flowchart LR
+    P["Producer<br/>(synthetic events)"] -->|JSON events| K["Apache Kafka<br/>(KRaft, topic: events)"]
+    K -->|readStream| S["Jupyter + PySpark<br/>Structured Streaming"]
+    S -->|foreachBatch + boto3| D[("DynamoDB Local<br/>table: events")]
+    IT["init-table"] -.->|creates table| D
+    D -->|browse| A["dynamodb-admin UI<br/>:8001"]
+    D -->|scan + aggregate| DB["Streamlit dashboard<br/>:8501"]
+
+    classDef store fill:#f5f5f5,stroke:#555,color:#000;
+    class D store;
 ```
 
 ## Step-by-step walkthrough (manual, for learning)
@@ -185,6 +192,7 @@ A bootstrap script (run by the `init-table` container at startup) that creates t
 3. The Jupyter notebook's PySpark stream reads new events in micro-batches.
 4. Each micro-batch is parsed and written to DynamoDB Local via `foreachBatch` + boto3.
 5. Verify the rows in dynamodb-admin (or via the notebook's scan cell).
+6. The Streamlit dashboard (`:8501`) scans DynamoDB and renders aggregated metrics on demand (click **Refresh data**).
 
 ## Event schema
 
@@ -215,6 +223,10 @@ kafka-to-dynamodb/
   init/
     Dockerfile
     create_table.py
+    requirements.txt
+  dashboard/
+    Dockerfile
+    app.py
     requirements.txt
   README.md
 ```
