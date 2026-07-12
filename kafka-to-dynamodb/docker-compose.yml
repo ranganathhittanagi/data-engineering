@@ -1,0 +1,116 @@
+services:
+  kafka:
+    image: apache/kafka:3.7.0
+    container_name: kafka
+    ports:
+      - "9092:9092"
+    environment:
+      # KRaft mode: broker + controller in a single node, no ZooKeeper
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      # Listeners: internal (docker network) + external (host)
+      KAFKA_LISTENERS: INTERNAL://:9094,CONTROLLER://:9093,EXTERNAL://:9092
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9094,EXTERNAL://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9094 --list || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 15
+    networks:
+      - pipeline
+
+  dynamodb-local:
+    image: amazon/dynamodb-local:latest
+    container_name: dynamodb-local
+    ports:
+      - "8000:8000"
+    command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
+    networks:
+      - pipeline
+
+  dynamodb-admin:
+    image: aaronshaf/dynamodb-admin:latest
+    container_name: dynamodb-admin
+    ports:
+      - "8001:8001"
+    environment:
+      - DYNAMO_ENDPOINT=http://dynamodb-local:8000
+      - AWS_REGION=us-east-1
+      - AWS_ACCESS_KEY_ID=local
+      - AWS_SECRET_ACCESS_KEY=local
+    depends_on:
+      - dynamodb-local
+    networks:
+      - pipeline
+
+  init-table:
+    build:
+      context: ./init
+    container_name: init-table
+    environment:
+      - DYNAMODB_ENDPOINT=http://dynamodb-local:8000
+      - AWS_REGION=us-east-1
+      - AWS_ACCESS_KEY_ID=local
+      - AWS_SECRET_ACCESS_KEY=local
+      - TABLE_NAME=events
+    depends_on:
+      - dynamodb-local
+    networks:
+      - pipeline
+    restart: on-failure
+
+  # Optional convenience producer. NOT started by `docker compose up`.
+  # Run on demand:  docker compose run --rm producer
+  producer:
+    build:
+      context: ./producer
+    container_name: producer
+    profiles: ["manual"]
+    environment:
+      - KAFKA_BOOTSTRAP=kafka:9094
+      - KAFKA_TOPIC=events
+      - EVENT_INTERVAL_SECONDS=1
+      # 0 = infinite loop; set to a positive number to send N events then exit
+      - EVENT_COUNT=10
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks:
+      - pipeline
+
+  jupyter:
+    build:
+      context: ./jupyter
+    container_name: jupyter
+    ports:
+      - "8888:8888"
+    environment:
+      - KAFKA_BOOTSTRAP=kafka:9094
+      - KAFKA_TOPIC=events
+      - DYNAMODB_ENDPOINT=http://dynamodb-local:8000
+      - AWS_REGION=us-east-1
+      - AWS_ACCESS_KEY_ID=local
+      - AWS_SECRET_ACCESS_KEY=local
+      - TABLE_NAME=events
+    volumes:
+      - ./jupyter/notebooks:/home/jovyan/work
+    depends_on:
+      kafka:
+        condition: service_healthy
+      dynamodb-local:
+        condition: service_started
+    networks:
+      - pipeline
+
+networks:
+  pipeline:
+    driver: bridge
