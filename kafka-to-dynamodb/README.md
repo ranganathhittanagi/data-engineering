@@ -107,6 +107,10 @@ Because the stream reads `startingOffsets=earliest`, it will pick up everything 
 aws dynamodb scan --table-name events --endpoint-url http://localhost:8000 --region us-east-1
 ```
 
+### Step 7 — View the analytics dashboard
+
+Open the Streamlit dashboard at http://localhost:8501 to see aggregated metrics (KPIs, event counts per action, events over time, value per action). Click **Refresh data** to re-scan DynamoDB after producing more events.
+
 ### Tear down
 
 ```bash
@@ -125,6 +129,7 @@ docker compose down
 | `init-table` | – | One-shot job that creates the `events` table |
 | `producer` | – | On-demand synthetic event generator (profile `manual`, not auto-started) |
 | `jupyter` | 8888 | PySpark Structured Streaming notebook |
+| `dashboard` | 8501 | Streamlit aggregated-metrics dashboard |
 
 ## Component explanations
 
@@ -166,6 +171,9 @@ The AWS SDK for Python. The Spark `foreachBatch` function uses `boto3` (pointed 
 
 ### dynamodb-admin
 A lightweight web UI (http://localhost:8001) to browse the DynamoDB Local tables and confirm rows are landing — the easiest way to verify the pipeline end-to-end.
+
+### Streamlit dashboard (`dashboard/app.py`)
+A Python web app (http://localhost:8501) that `scan`s the entire `events` table via boto3, loads it into a pandas DataFrame, and renders **aggregated metrics**: KPI tiles (total events, unique users, total/avg value), event count per action, events over time (per minute), and value per action. Refresh is **manual** — click **Refresh data** (which clears the cache and re-scans). `value` is cast from string to numeric for aggregation. `scan` reads the whole table, which is fine for this local demo but not scale-efficient.
 
 ### `init/create_table.py`
 A bootstrap script (run by the `init-table` container at startup) that creates the `events` table in DynamoDB Local if it doesn't already exist, so the Spark writer has a target. The notebook also calls an equivalent `ensure_table()` as a safety net.

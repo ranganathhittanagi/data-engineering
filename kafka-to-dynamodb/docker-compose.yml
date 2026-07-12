@@ -111,6 +111,23 @@ services:
     networks:
       - pipeline
 
+  dashboard:
+    build:
+      context: ./dashboard
+    container_name: dashboard
+    ports:
+      - "8501:8501"
+    environment:
+      - DYNAMODB_ENDPOINT=http://dynamodb-local:8000
+      - AWS_REGION=us-east-1
+      - AWS_ACCESS_KEY_ID=local
+      - AWS_SECRET_ACCESS_KEY=local
+      - TABLE_NAME=events
+    depends_on:
+      - dynamodb-local
+    networks:
+      - pipeline
+
 networks:
   pipeline:
     driver: bridge
