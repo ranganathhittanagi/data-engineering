@@ -1,6 +1,6 @@
-# Kafka → PySpark → DynamoDB (Local, Docker)
+# EventStream: Local Real-Time Event Pipeline with Kafka, PySpark & DynamoDB
 
-A fully local streaming pipeline: synthetic events are produced to Kafka, consumed by a PySpark Structured Streaming job running inside Jupyter, written to a DynamoDB Local table, and visualized in a Streamlit aggregated-metrics dashboard — all orchestrated with Docker Compose.
+A hands-on, local event-streaming reference implementation. Synthetic events are produced to **Apache Kafka**, processed by **PySpark Structured Streaming** inside Jupyter, persisted to **DynamoDB Local**, and visualized in a **Streamlit** aggregated-metrics dashboard — all orchestrated with **Docker Compose**.
 
 ## Architecture
 
@@ -15,6 +15,43 @@ flowchart LR
 
     classDef store fill:#f5f5f5,stroke:#555,color:#000;
     class D store;
+```
+
+## Getting started
+
+A quick path to see the whole pipeline end-to-end. For a more detailed, manual tour, see the [Step-by-step walkthrough](#step-by-step-walkthrough-manual-for-learning) below.
+
+### Prerequisites
+
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) or Docker Engine + Docker Compose v2
+- ~4 GB of RAM available for containers
+- The notebook is easiest to run through a browser; no AWS account is needed.
+
+### One-command run
+
+```bash
+cd kafka-to-dynamodb
+docker compose up --build -d
+```
+
+Then open these in your browser:
+
+- **Jupyter** (run the streaming job) → http://localhost:8888
+- **dynamodb-admin** (verify rows) → http://localhost:8001
+- **Streamlit dashboard** (aggregated metrics) → http://localhost:8501
+
+### Generate events
+
+```bash
+docker compose run --rm producer
+```
+
+This sends 10 synthetic events to Kafka. Open the Jupyter notebook, run all cells, then click **Refresh data** in the dashboard to see the charts update.
+
+### Stop everything
+
+```bash
+docker compose down
 ```
 
 ## Step-by-step walkthrough (manual, for learning)
@@ -230,6 +267,42 @@ kafka-to-dynamodb/
     requirements.txt
   README.md
 ```
+
+## Productionization roadmap
+
+This project is a **local learning/reference implementation**. To productionize it, the following areas should be hardened.
+
+### 1. Messaging (Kafka)
+- Replace the single-node broker with a managed service (**MSK**, **Confluent Cloud**) or a self-hosted cluster with **≥3 brokers** and `replication.factor=3`.
+- Add **TLS + SASL authentication** and topic ACLs.
+- Use **Confluent Schema Registry** with **Avro/Protobuf** instead of raw JSON strings.
+
+### 2. Stream processing (Spark)
+- Move from the interactive Jupyter notebook to a **managed Spark job** (`spark-submit` on EMR, Databricks, or Kubernetes with Spark Operator).
+- Use **distributed writes** in `foreachBatch` (per-partition `batch_writer`) instead of `collect()` on the driver.
+- Store **checkpoints on durable storage** (S3/HDFS) instead of a local container directory.
+- Make writes **idempotent** by keying on `event_id` and use `maxOffsetsPerTrigger` for backpressure.
+
+### 3. Data store (DynamoDB)
+- Use **real DynamoDB** with **auto-scaling**, **point-in-time recovery**, and **TTL** where applicable.
+- Store `value` as a **Number** type, not a string.
+- Design **partition keys** to avoid hot partitions; add **Global Secondary Indexes** for common query patterns.
+- Use **DynamoDB Streams** if downstream consumers need change events.
+
+### 4. Analytics and dashboard
+- Do not run table `scan`s for analytics. Route the stream to a purpose-built analytics store (S3 + Athena, Redshift, Snowflake, BigQuery) or a relational warehouse.
+- Replace Streamlit with an enterprise BI tool (**Grafana**, **Superset**, **QuickSight**) against the analytics store.
+
+### 5. Reliability and operations
+- Add a **dead-letter topic/table** for malformed or failed records.
+- Add **metrics, logging, and alerting** for Kafka consumer lag, Spark streaming lag, and error rates.
+- Implement **health checks, retry logic, and graceful shutdown**.
+
+### 6. Security and platform
+- Remove dummy credentials from `docker-compose.yml`; use **AWS Secrets Manager** or **HashiCorp Vault**.
+- Use **IAM roles** with least privilege instead of static access keys.
+- Enable **TLS everywhere** and isolate networks (VPCs/security groups).
+- Manage infrastructure with **Terraform/CDK** and deploy via **CI/CD pipelines**.
 
 ## Notes / limitations
 
